@@ -17,19 +17,20 @@ import Eyebrow from "./Eyebrow";
 
 /**
  * "What clients say": a row of client cards that slides along by one card
- * every 5s and loops forever. One card (plus the next one peeking in) on
+ * every 5s. One card (plus the next one peeking in) on
  * phones, two side by side from 810px.
  *
  *   card     the project's screenshot fading into white, the client's logo
  *            sitting on its edge, the one-line result, the quote (with the
  *            orange quote marks the project pages use), then the client and a
  *            round arrow. The whole card links to the case study
- *   loop     the reviews are laid out three times over and the row rests on
- *            the middle set, so there's always a card on either side. After
- *            each slide it jumps (invisibly) back into the middle set, so it
- *            never runs out or rewinds
- *   input    drag/swipe the row (it follows the finger, then settles on the
- *            nearest card in the swipe's direction), or tap a dot. Hovering,
+ *   order    each review appears once. After the last one the row slides
+ *            back to the first, rather than looping round to repeat it. When
+ *            every card already fits (two reviews on a wide screen) nothing
+ *            moves and there are no dots
+ *   input    drag/swipe the row (it follows the finger, stretching a little
+ *            past either end, then settles on the nearest card in the swipe's
+ *            direction), or tap a dot. Hovering,
  *            touching or focusing it pauses the autoplay, and so does
  *            scrolling it away
  *
@@ -67,15 +68,13 @@ function MaskLine({ children, delay = 0, muted = false }: { children: string; de
   );
 }
 
-function Card({ t, hidden }: { t: Item; hidden: boolean }) {
+function Card({ t }: { t: Item }) {
   return (
     <li
-      aria-hidden={hidden || undefined}
       className={`w-[85%] shrink-0 list-none rounded-3xl bg-white/50 p-2.5 min-[810px]:w-[calc(50%-16px)] ${RING}`}
     >
       <Link
         href={`/work/${t.project}`}
-        tabIndex={hidden ? -1 : undefined}
         draggable={false}
         className="group font-display flex h-full flex-col overflow-hidden rounded-2xl bg-white text-black"
       >
@@ -133,86 +132,82 @@ function Card({ t, hidden }: { t: Item; hidden: boolean }) {
 export default function Testimonials() {
   const reduce = useReducedMotion();
   const n = items.length;
-  const loops = n > 1;
-  const row = loops ? [...items, ...items, ...items] : items;
 
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLUListElement>(null);
   const inView = useInView(root, { amount: 0.3 });
   const x = useMotionValue(0);
-  /** Card index along the tripled row; within the middle set at rest. */
+  /** Index of the first card in view. */
   const pos = useRef(0);
   const sliding = useRef<AnimationPlaybackControls | null>(null);
   /** Where a drag started, so it can settle relative to that card. */
   const dragFrom = useRef(0);
   const [active, setActive] = useState(0);
+  /** Last position the row can reach: 0 when every card already fits. */
+  const [last, setLast] = useState(0);
+  const [stepPx, setStepPx] = useState(0);
   const [paused, setPaused] = useState(false);
   /** Set by a swipe, so the click that ends it doesn't open the card. */
   const swiped = useRef(false);
+  const moves = last > 0;
 
-  /** Distance from one card to the next: card width plus the gap. */
-  const step = useCallback(() => {
+  /** Measure the card spacing and how far the row can go at this width. */
+  const measure = useCallback(() => {
     const el = track.current;
     const card = el?.children[0] as HTMLElement | undefined;
-    if (!el || !card) return 0;
-    return card.offsetWidth + parseFloat(getComputedStyle(el).columnGap || "0");
-  }, []);
-
-  /** Line the row up on `pos` without animating. */
-  const snap = useCallback(() => x.set(-pos.current * step()), [step, x]);
+    if (!el || !card) return { step: 0, last: 0 };
+    const gap = parseFloat(getComputedStyle(el).columnGap || "0");
+    const step = card.offsetWidth + gap;
+    // n cards fill n * step - gap; the +2 absorbs sub-pixel rounding.
+    const perView = Math.max(1, Math.floor((el.clientWidth + gap + 2) / step));
+    return { step, last: Math.max(0, n - perView) };
+  }, [n]);
 
   const go = useCallback(
     (to: number) => {
-      if (!loops) return;
+      const m = measure();
+      const i = Math.max(0, Math.min(m.last, to));
       sliding.current?.stop();
-      pos.current = to;
-      setActive(((to % n) + n) % n);
-      const slide = animate(x, -to * step(), { duration: reduce ? 0 : 0.8, ease: expoOut });
-      sliding.current = slide;
-      slide.then(() => {
-        // Stopped by a drag or a newer slide: that one settles the row.
-        if (sliding.current !== slide) return;
-        // Slid out of the middle set: jump to the identical card inside it.
-        if (pos.current >= 2 * n) pos.current -= n;
-        else if (pos.current < n) pos.current += n;
-        snap();
-      });
+      pos.current = i;
+      setActive(i);
+      sliding.current = animate(x, -i * m.step, { duration: reduce ? 0 : 0.8, ease: expoOut });
     },
-    [loops, n, reduce, step, snap, x],
+    [measure, reduce, x],
   );
 
-  // Start on the middle set. It shows exactly what the server rendered (the
-  // sets are identical), but now there's a copy to the left as well.
+  // Measure once mounted, and again whenever the width changes. Only the
+  // width: phones fire "resize" whenever the address bar slides in or out
+  // while scrolling, and re-aligning then made the row jump.
   useLayoutEffect(() => {
-    if (!loops) return;
-    pos.current = n;
-    snap();
-  }, [loops, n, snap]);
-
-  useEffect(() => {
-    if (!loops || reduce || paused || !inView) return;
-    const id = setInterval(() => go(pos.current + 1), ROTATE_MS);
-    return () => clearInterval(id);
-  }, [loops, reduce, paused, inView, go]);
-
-  // Card widths are fluid: line the row up again when the width changes.
-  // Only the width: phones fire "resize" whenever the address bar slides in
-  // or out while scrolling, and re-aligning then made the row jump.
-  useEffect(() => {
+    const apply = () => {
+      const m = measure();
+      setStepPx(m.step);
+      setLast(m.last);
+      pos.current = Math.min(pos.current, m.last);
+      setActive(pos.current);
+      sliding.current?.stop();
+      x.set(-pos.current * m.step);
+    };
+    apply();
     let width = window.innerWidth;
     const onResize = () => {
       if (window.innerWidth === width) return;
       width = window.innerWidth;
-      sliding.current?.stop();
-      snap();
+      apply();
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [snap]);
+  }, [measure, x]);
+
+  // Next card every 5s; after the last one, back to the first.
+  useEffect(() => {
+    if (!moves || reduce || paused || !inView) return;
+    const id = setInterval(() => go(pos.current >= last ? 0 : pos.current + 1), ROTATE_MS);
+    return () => clearInterval(id);
+  }, [moves, last, reduce, paused, inView, go]);
 
   const onDragStart = () => {
     sliding.current?.stop();
-    sliding.current = null;
     dragFrom.current = pos.current;
     swiped.current = true;
   };
@@ -274,29 +269,30 @@ export default function Testimonials() {
             <motion.ul
               ref={track}
               className={`m-0 flex items-stretch gap-4 p-0 min-[810px]:gap-8 ${
-                loops ? "cursor-grab active:cursor-grabbing" : ""
+                moves ? "cursor-grab active:cursor-grabbing" : ""
               }`}
               style={{ x }}
               // Follows the finger sideways; vertical swipes still scroll the page.
-              drag={loops ? "x" : false}
+              drag={moves ? "x" : false}
+              dragConstraints={{ left: -last * stepPx, right: 0 }}
+              dragElastic={0.15}
               dragMomentum={false}
-              dragElastic={0}
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
             >
-              {row.map((t, i) => (
-                <Card key={`${t.name}-${i}`} t={t} hidden={loops && (i < n || i >= 2 * n)} />
+              {items.map((t) => (
+                <Card key={t.name} t={t} />
               ))}
             </motion.ul>
           </div>
 
-          {loops && (
+          {moves && (
             <div className="mt-8 flex justify-center gap-2">
-              {items.map((t, i) => (
+              {Array.from({ length: last + 1 }, (_, i) => (
                 <button
-                  key={t.name}
+                  key={i}
                   type="button"
-                  onClick={() => go(n + i)}
+                  onClick={() => go(i)}
                   aria-label={`Review ${i + 1} of ${n}`}
                   aria-current={i === active}
                   className={`h-1.5 rounded-full transition-[width,background-color] duration-500 ${
