@@ -15,7 +15,9 @@ export function Grain() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 z-0 opacity-[0.04]"
+      // will-change keeps this full-screen layer on the GPU, so the browser
+      // doesn't repaint it on every scroll frame.
+      className="pointer-events-none fixed inset-0 z-0 opacity-[0.04] will-change-transform"
       style={{
         backgroundImage: "url('/img/6mcf62RlDfRfU61Yg5vb2pefpi.png')",
         backgroundRepeat: "repeat",

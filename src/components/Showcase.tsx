@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useInView } from "motion/react";
 import { useLenis } from "lenis/react";
 import { showcase } from "@/lib/content";
 
@@ -15,6 +16,9 @@ import { showcase } from "@/lib/content";
  */
 function Column({ images, speed }: { images: string[]; speed: number }) {
   const copy = useRef<HTMLUListElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  // Paused while scrolled away, so the phone isn't moving images nobody sees.
+  const inView = useInView(frame, { margin: "200px 0px" });
   const [duration, setDuration] = useState(0);
 
   useEffect(() => {
@@ -40,6 +44,8 @@ function Column({ images, speed }: { images: string[]; speed: number }) {
           <img
             src={src}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="block aspect-[4/3] w-full rounded-2xl object-cover"
           />
         </li>
@@ -48,11 +54,17 @@ function Column({ images, speed }: { images: string[]; speed: number }) {
   );
 
   return (
-    <div className="min-w-0 flex-1 overflow-hidden">
+    <div ref={frame} className="min-w-0 flex-1 overflow-hidden">
       <div
         className="will-change-transform"
         style={{
-          animation: duration ? `marquee-y ${duration}s linear infinite` : undefined,
+          // Longhands, not the `animation` shorthand: React can't safely mix
+          // the shorthand with the play state it toggles.
+          animationName: duration ? "marquee-y" : undefined,
+          animationDuration: `${duration}s`,
+          animationTimingFunction: "linear",
+          animationIterationCount: "infinite",
+          animationPlayState: inView ? "running" : "paused",
         }}
       >
         {list(copy)}

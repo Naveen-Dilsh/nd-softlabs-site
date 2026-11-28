@@ -8,6 +8,7 @@ import {
   useMotionValue,
   useReducedMotion,
   useSpring,
+  useTransform,
 } from "motion/react";
 import { useLenis } from "lenis/react";
 import { caseStudies, type Project } from "@/lib/content";
@@ -129,7 +130,11 @@ export default function CaseStudies() {
   const cy = useMotionValue(-100);
   const sx = useSpring(cx, { stiffness: 500, damping: 40, mass: 0.5 });
   const sy = useSpring(cy, { stiffness: 500, damping: 40, mass: 0.5 });
-  const [cursorOn, setCursorOn] = useState(false);
+  // A motion value, not state: state re-rendered the grid (and re-measured
+  // every card's layout) whenever a card slid under the pointer mid-scroll.
+  const cursorOn = useMotionValue(0);
+  const pillOpacity = useSpring(cursorOn, { stiffness: 500, damping: 40 });
+  const pillScale = useTransform(pillOpacity, [0, 1], [0.6, 1]);
   const trackCursor = (e: PointerEvent) => {
     if (e.pointerType !== "mouse") return;
     cx.set(e.clientX);
@@ -217,8 +222,8 @@ export default function CaseStudies() {
                   delay: (i % 3) * 0.07,
                   layout: { duration: 0.8, ease: expoInOut },
                 }}
-                onPointerEnter={(e) => e.pointerType === "mouse" && setCursorOn(true)}
-                onPointerLeave={() => setCursorOn(false)}
+                onPointerEnter={(e) => e.pointerType === "mouse" && cursorOn.set(1)}
+                onPointerLeave={() => cursorOn.set(0)}
               >
                 <Card project={p} index={items.indexOf(p)} reduce={!!reduce} />
               </motion.div>
@@ -240,10 +245,15 @@ export default function CaseStudies() {
         <motion.div
           aria-hidden
           className="font-display pointer-events-none fixed top-0 left-0 z-[900] rounded-full bg-black px-4 py-2 text-sm whitespace-nowrap text-white"
-          style={{ x: sx, y: sy, translateX: 16, translateY: 16, boxShadow: PILL_SHADOW }}
-          initial={false}
-          animate={{ opacity: cursorOn ? 1 : 0, scale: cursorOn ? 1 : 0.6 }}
-          transition={{ duration: 0.25, ease: power3Out }}
+          style={{
+            x: sx,
+            y: sy,
+            translateX: 16,
+            translateY: 16,
+            opacity: pillOpacity,
+            scale: pillScale,
+            boxShadow: PILL_SHADOW,
+          }}
         >
           View project
         </motion.div>
@@ -297,6 +307,7 @@ function Card({ project, index, reduce }: { project: Project; index: number; red
             src={project.image}
             alt={`${project.title} cover`}
             loading="lazy"
+            decoding="async"
             className={`absolute inset-0 h-full w-full object-cover object-top transition-transform duration-[900ms] ${ease} group-hover:scale-[1.05]`}
           />
 

@@ -79,7 +79,7 @@ function Screen({ src, alt, host }: { src: string; alt: string; host: string }) 
           </span>
           <span className="w-[42px]" />
         </div>
-        <img src={src} alt={alt} className="block h-auto w-full" />
+        <img src={src} alt={alt} loading="lazy" decoding="async" className="block h-auto w-full" />
       </div>
     </div>
   );

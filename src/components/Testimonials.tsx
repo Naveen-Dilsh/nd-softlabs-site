@@ -66,6 +66,8 @@ function Card({ t, index }: { t: Item; index: number }) {
           <img
             src={t.image}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="size-full object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-30% to-white" />

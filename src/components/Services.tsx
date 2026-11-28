@@ -79,9 +79,10 @@ export default function Services() {
 
   // Settle the lean once the pointer stops.
   useEffect(() => {
+    if (!shown) return;
     const id = setInterval(() => tilt.set(tilt.get() * 0.5), 120);
     return () => clearInterval(id);
-  }, [tilt]);
+  }, [tilt, shown]);
 
   // The list scrolls under a still pointer: follow whichever row is now there.
   useEffect(() => {
@@ -249,7 +250,7 @@ export default function Services() {
                   style={{ opacity: i === active ? 1 : 0 }}
                 >
                   {s.image ? (
-                    <img src={s.image} alt="" className="h-full w-full object-cover object-top" />
+                    <img src={s.image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-top" />
                   ) : (
                     <div className="font-display grid h-full place-items-center bg-[radial-gradient(circle_at_70%_20%,rgba(255,255,255,0.95),transparent_60%),linear-gradient(135deg,#e6e6e6,#cfcfcf)] p-6 text-center text-2xl font-medium tracking-[-0.03em] text-black">
                       {s.label}
