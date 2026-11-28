@@ -272,19 +272,24 @@ export default async function ProjectPage({
                 </span>
               </span>
             </div>
-            <div
-              className={`rounded-3xl bg-white/50 p-2.5 min-[810px]:p-3 ${RING}`}
-            >
-              <ol className={`grid gap-2.5 min-[640px]:grid-cols-2 min-[810px]:gap-3 ${
+            {/* Phones: one swipeable row running edge to edge, the next card
+                peeking in. From 640px: the frosted panel holding a grid. */}
+            <div className="-mx-6 min-[640px]:mx-0 min-[640px]:rounded-3xl min-[640px]:bg-white/50 min-[640px]:p-2.5 min-[640px]:shadow-[0_0_0_8px_rgba(255,255,255,0.25),12px_16px_16px_0_rgba(0,0,0,0.1)] min-[810px]:p-3">
+              <ol
+                className={`flex snap-x snap-mandatory scroll-px-6 gap-3 overflow-x-auto px-6 py-2 [scrollbar-width:none] min-[640px]:grid min-[640px]:grid-cols-2 min-[640px]:gap-2.5 min-[640px]:overflow-visible min-[640px]:p-0 min-[810px]:gap-3 [&::-webkit-scrollbar]:hidden ${
                   requirements.length % 3 === 0 && requirements.length % 4 !== 0
                     ? "min-[1024px]:grid-cols-3"
                     : "min-[1200px]:grid-cols-4"
-                }`}>
+                }`}
+              >
                 {requirements.map((r, i) => (
-                  <li key={r.title}>
+                  <li
+                    key={r.title}
+                    className="w-[80%] shrink-0 snap-start min-[640px]:w-auto"
+                  >
                     <Reveal
                       delay={(i % 4) * 0.06}
-                      className="flex h-full flex-col rounded-2xl bg-white/75 p-6"
+                      className="flex h-full flex-col rounded-2xl bg-white p-6 shadow-[0_0_0_6px_rgba(255,255,255,0.3)] min-[640px]:bg-white/75 min-[640px]:shadow-none"
                     >
                       <span className="font-serif text-2xl text-black/35 italic">
                         {String(i + 1).padStart(2, "0")}
@@ -304,6 +309,10 @@ export default async function ProjectPage({
                 ))}
               </ol>
             </div>
+            <p className="font-display mt-4 flex items-center justify-center gap-2 text-sm text-black/50 min-[640px]:hidden">
+              Swipe to see all {requirements.length}
+              <span aria-hidden>→</span>
+            </p>
           </div>
         </section>
       )}
