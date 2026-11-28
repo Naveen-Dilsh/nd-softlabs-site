@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   animate,
   motion,
   useInView,
   useMotionValue,
   useReducedMotion,
+  type AnimationPlaybackControls,
   type PanInfo,
 } from "motion/react";
 import { testimonials } from "@/lib/content";
@@ -23,11 +24,14 @@ import Eyebrow from "./Eyebrow";
  *            sitting on its edge, the one-line result, the quote (with the
  *            orange quote marks the project pages use), then the client and a
  *            round arrow. The whole card links to the case study
- *   loop     the reviews are laid out three times over; once the row has
- *            slid a full set along it jumps back by one set, which looks
- *            identical, so it never runs out or rewinds
- *   input    swipe/drag the row, or tap a dot. Hovering, touching or
- *            focusing it pauses the autoplay, and so does scrolling it away
+ *   loop     the reviews are laid out three times over and the row rests on
+ *            the middle set, so there's always a card on either side. After
+ *            each slide it jumps (invisibly) back into the middle set, so it
+ *            never runs out or rewinds
+ *   input    drag/swipe the row (it follows the finger, then settles on the
+ *            nearest card in the swipe's direction), or tap a dot. Hovering,
+ *            touching or focusing it pauses the autoplay, and so does
+ *            scrolling it away
  *
  * Drafts (`approved: false`) only render in dev, so a review never goes live
  * before the client has signed off on it.
@@ -136,8 +140,11 @@ export default function Testimonials() {
   const track = useRef<HTMLUListElement>(null);
   const inView = useInView(root, { amount: 0.3 });
   const x = useMotionValue(0);
-  /** Position along the tripled row; always kept within the first set at rest. */
+  /** Card index along the tripled row; within the middle set at rest. */
   const pos = useRef(0);
+  const sliding = useRef<AnimationPlaybackControls | null>(null);
+  /** Where a drag started, so it can settle relative to that card. */
+  const dragFrom = useRef(0);
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   /** Set by a swipe, so the click that ends it doesn't open the card. */
@@ -151,28 +158,36 @@ export default function Testimonials() {
     return card.offsetWidth + parseFloat(getComputedStyle(el).columnGap || "0");
   }, []);
 
+  /** Line the row up on `pos` without animating. */
+  const snap = useCallback(() => x.set(-pos.current * step()), [step, x]);
+
   const go = useCallback(
     (to: number) => {
       if (!loops) return;
-      let i = to;
-      // Going back from the first card: jump (invisibly) to the same card in
-      // the second set, then slide back from there.
-      if (i < 0) {
-        x.set(-n * step());
-        i = n - 1;
-      }
-      pos.current = i;
-      setActive(i % n);
-      animate(x, -i * step(), { duration: reduce ? 0 : 0.8, ease: expoOut }).then(() => {
-        // Slid into the second set: jump back to the identical first-set card.
-        if (pos.current >= n) {
-          pos.current -= n;
-          x.set(-pos.current * step());
-        }
+      sliding.current?.stop();
+      pos.current = to;
+      setActive(((to % n) + n) % n);
+      const slide = animate(x, -to * step(), { duration: reduce ? 0 : 0.8, ease: expoOut });
+      sliding.current = slide;
+      slide.then(() => {
+        // Stopped by a drag or a newer slide: that one settles the row.
+        if (sliding.current !== slide) return;
+        // Slid out of the middle set: jump to the identical card inside it.
+        if (pos.current >= 2 * n) pos.current -= n;
+        else if (pos.current < n) pos.current += n;
+        snap();
       });
     },
-    [loops, n, reduce, step, x],
+    [loops, n, reduce, step, snap, x],
   );
+
+  // Start on the middle set. It shows exactly what the server rendered (the
+  // sets are identical), but now there's a copy to the left as well.
+  useLayoutEffect(() => {
+    if (!loops) return;
+    pos.current = n;
+    snap();
+  }, [loops, n, snap]);
 
   useEffect(() => {
     if (!loops || reduce || paused || !inView) return;
@@ -180,18 +195,33 @@ export default function Testimonials() {
     return () => clearInterval(id);
   }, [loops, reduce, paused, inView, go]);
 
-  // Card widths are fluid: keep the row lined up after a resize.
+  // Card widths are fluid: line the row up again when the width changes.
+  // Only the width: phones fire "resize" whenever the address bar slides in
+  // or out while scrolling, and re-aligning then made the row jump.
   useEffect(() => {
-    const onResize = () => x.set(-pos.current * step());
+    let width = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      sliding.current?.stop();
+      snap();
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [step, x]);
+  }, [snap]);
 
-  const onPanEnd = (_: unknown, info: PanInfo) => {
+  const onDragStart = () => {
+    sliding.current?.stop();
+    sliding.current = null;
+    dragFrom.current = pos.current;
+    swiped.current = true;
+  };
+
+  const onDragEnd = (_: unknown, info: PanInfo) => {
     const swipe = info.offset.x + info.velocity.x * 0.2;
-    if (Math.abs(info.offset.x) > 8) swiped.current = true;
-    if (swipe < -SWIPE) go(pos.current + 1);
-    else if (swipe > SWIPE) go(pos.current - 1);
+    if (swipe < -SWIPE) go(dragFrom.current + 1);
+    else if (swipe > SWIPE) go(dragFrom.current - 1);
+    else go(dragFrom.current);
   };
 
   if (n === 0) return null;
@@ -231,10 +261,9 @@ export default function Testimonials() {
           onBlur={() => setPaused(false)}
         >
           {/* Room above and below so the cards' ring and shadow aren't clipped */}
-          <motion.div
-            className="-mx-6 -my-6 cursor-grab touch-pan-y overflow-hidden px-6 py-6 active:cursor-grabbing min-[810px]:-mx-4 min-[810px]:px-4"
-            onPanStart={() => (swiped.current = false)}
-            onPanEnd={onPanEnd}
+          <div
+            className="-mx-6 -my-6 overflow-hidden px-6 py-6 min-[810px]:-mx-4 min-[810px]:px-4"
+            onPointerDown={() => (swiped.current = false)}
             onClickCapture={(e) => {
               if (swiped.current) {
                 e.preventDefault();
@@ -242,12 +271,24 @@ export default function Testimonials() {
               }
             }}
           >
-            <motion.ul className="m-0 flex items-stretch gap-4 p-0 min-[810px]:gap-8" style={{ x }} ref={track}>
+            <motion.ul
+              ref={track}
+              className={`m-0 flex items-stretch gap-4 p-0 min-[810px]:gap-8 ${
+                loops ? "cursor-grab active:cursor-grabbing" : ""
+              }`}
+              style={{ x }}
+              // Follows the finger sideways; vertical swipes still scroll the page.
+              drag={loops ? "x" : false}
+              dragMomentum={false}
+              dragElastic={0}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
+            >
               {row.map((t, i) => (
-                <Card key={`${t.name}-${i}`} t={t} hidden={loops && i >= n} />
+                <Card key={`${t.name}-${i}`} t={t} hidden={loops && (i < n || i >= 2 * n)} />
               ))}
             </motion.ul>
-          </motion.div>
+          </div>
 
           {loops && (
             <div className="mt-8 flex justify-center gap-2">
@@ -255,7 +296,7 @@ export default function Testimonials() {
                 <button
                   key={t.name}
                   type="button"
-                  onClick={() => go(i)}
+                  onClick={() => go(n + i)}
                   aria-label={`Review ${i + 1} of ${n}`}
                   aria-current={i === active}
                   className={`h-1.5 rounded-full transition-[width,background-color] duration-500 ${
