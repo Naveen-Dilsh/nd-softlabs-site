@@ -5,7 +5,6 @@ import Services from "@/components/Services";
 import Process from "@/components/Process";
 import Testimonials from "@/components/Testimonials";
 import CaseStudies from "@/components/CaseStudies";
-import Pricing from "@/components/Pricing";
 import Faq from "@/components/Faq";
 import ContactCta from "@/components/ContactCta";
 
@@ -19,7 +18,6 @@ export default function Home() {
       <Services />
       <Process />
       <Testimonials />
-      <Pricing />
       <Faq />
       <ContactCta />
     </main>

@@ -17,7 +17,6 @@ export const nav = {
   links: [
     { label: "Work", href: "/#work" },
     { label: "Services", href: "" },
-    { label: "Pricing", href: "/#pricing" },
   ],
   cta: { label: "Start a project", href: "/contact" },
   /** Icons are 24px stroke paths, drawn at 18px. */
@@ -446,7 +445,10 @@ export const caseStudies: {
 };
 
 /**
- * Pricing, after bihanganimhan.me: three website plans, a plan finder and a
+ * Pricing, after bihanganimhan.me. Not on the site for now: to bring it
+ * back, render <Pricing /> after <Testimonials /> in app/page.tsx and add
+ * { label: "Pricing", href: "/#pricing" } to nav.links.
+ * three website plans, a plan finder and a
  * "custom" bar. Prices are "starting from". Apps, platforms, AI and systems
  * have no plan: the finder sends them to a custom quote.
  */
@@ -560,7 +562,7 @@ export const faq = {
     },
     {
       q: "How do payments work?",
-      a: "A 50% deposit to start, and the rest when the project is finished, before final handover. Prices are in USD, and you can pay by bank transfer or another method we agree on.",
+      a: "A 50% deposit to start, and the rest when the project is finished, before final handover. You get a clear quote before we start, and you can pay by bank transfer or another method we agree on.",
     },
     {
       q: "How many changes can I ask for?",
