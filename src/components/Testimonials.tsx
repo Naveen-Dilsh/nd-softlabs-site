@@ -1,20 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  animate,
+  motion,
+  useInView,
+  useMotionValue,
+  useReducedMotion,
+  type PanInfo,
+} from "motion/react";
 import { testimonials } from "@/lib/content";
 import { PILL_SHADOW } from "@/lib/shadows";
 import Eyebrow from "./Eyebrow";
 
 /**
- * "What clients say": one card per client, side by side, each tied to the
- * project it's about.
+ * "What clients say": a row of client cards that slides along by one card
+ * every 5s and loops forever. One card (plus the next one peeking in) on
+ * phones, two side by side from 810px.
  *
- *   header   eyebrow + h2, rising out of a mask
  *   card     the project's screenshot fading into white, the client's logo
  *            sitting on its edge, the one-line result, the quote (with the
  *            orange quote marks the project pages use), then the client and a
  *            round arrow. The whole card links to the case study
+ *   loop     the reviews are laid out three times over; once the row has
+ *            slid a full set along it jumps back by one set, which looks
+ *            identical, so it never runs out or rewinds
+ *   input    swipe/drag the row, or tap a dot. Hovering, touching or
+ *            focusing it pauses the autoplay, and so does scrolling it away
  *
  * Drafts (`approved: false`) only render in dev, so a review never goes live
  * before the client has signed off on it.
@@ -22,6 +35,8 @@ import Eyebrow from "./Eyebrow";
 
 const expoOut = [0.16, 1, 0.3, 1] as const;
 const RING = "shadow-[0_0_0_8px_rgba(255,255,255,0.25),12px_16px_16px_0_rgba(0,0,0,0.1)]";
+const ROTATE_MS = 5000;
+const SWIPE = 50;
 
 const items = testimonials.items.filter((t) => t.approved || process.env.NODE_ENV !== "production");
 type Item = (typeof items)[number];
@@ -48,18 +63,16 @@ function MaskLine({ children, delay = 0, muted = false }: { children: string; de
   );
 }
 
-function Card({ t, index }: { t: Item; index: number }) {
-  const reduce = useReducedMotion();
+function Card({ t, hidden }: { t: Item; hidden: boolean }) {
   return (
-    <motion.li
-      className={`list-none rounded-3xl bg-white/50 p-2.5 ${RING}`}
-      initial={reduce ? false : { opacity: 0, y: 40 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.25 }}
-      transition={{ duration: 0.9, delay: index * 0.12, ease: expoOut }}
+    <li
+      aria-hidden={hidden || undefined}
+      className={`w-[85%] shrink-0 list-none rounded-3xl bg-white/50 p-2.5 min-[810px]:w-[calc(50%-16px)] ${RING}`}
     >
       <Link
         href={`/work/${t.project}`}
+        tabIndex={hidden ? -1 : undefined}
+        draggable={false}
         className="group font-display flex h-full flex-col overflow-hidden rounded-2xl bg-white text-black"
       >
         <div className="relative aspect-[16/7] overflow-hidden">
@@ -68,6 +81,7 @@ function Card({ t, index }: { t: Item; index: number }) {
             alt=""
             loading="lazy"
             decoding="async"
+            draggable={false}
             className="size-full object-cover object-top transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-30% to-white" />
@@ -77,6 +91,7 @@ function Card({ t, index }: { t: Item; index: number }) {
           <img
             src={t.logo}
             alt=""
+            draggable={false}
             className="relative -mt-10 size-16 rounded-full bg-white object-cover ring-[6px] ring-white"
           />
           <p className="flex items-start gap-2 text-[13px] text-black/60">
@@ -107,14 +122,82 @@ function Card({ t, index }: { t: Item; index: number }) {
           </figcaption>
         </figure>
       </Link>
-    </motion.li>
+    </li>
   );
 }
 
 export default function Testimonials() {
-  if (items.length === 0) return null;
+  const reduce = useReducedMotion();
+  const n = items.length;
+  const loops = n > 1;
+  const row = loops ? [...items, ...items, ...items] : items;
+
+  const root = useRef<HTMLElement>(null);
+  const track = useRef<HTMLUListElement>(null);
+  const inView = useInView(root, { amount: 0.3 });
+  const x = useMotionValue(0);
+  /** Position along the tripled row; always kept within the first set at rest. */
+  const pos = useRef(0);
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+  /** Set by a swipe, so the click that ends it doesn't open the card. */
+  const swiped = useRef(false);
+
+  /** Distance from one card to the next: card width plus the gap. */
+  const step = useCallback(() => {
+    const el = track.current;
+    const card = el?.children[0] as HTMLElement | undefined;
+    if (!el || !card) return 0;
+    return card.offsetWidth + parseFloat(getComputedStyle(el).columnGap || "0");
+  }, []);
+
+  const go = useCallback(
+    (to: number) => {
+      if (!loops) return;
+      let i = to;
+      // Going back from the first card: jump (invisibly) to the same card in
+      // the second set, then slide back from there.
+      if (i < 0) {
+        x.set(-n * step());
+        i = n - 1;
+      }
+      pos.current = i;
+      setActive(i % n);
+      animate(x, -i * step(), { duration: reduce ? 0 : 0.8, ease: expoOut }).then(() => {
+        // Slid into the second set: jump back to the identical first-set card.
+        if (pos.current >= n) {
+          pos.current -= n;
+          x.set(-pos.current * step());
+        }
+      });
+    },
+    [loops, n, reduce, step, x],
+  );
+
+  useEffect(() => {
+    if (!loops || reduce || paused || !inView) return;
+    const id = setInterval(() => go(pos.current + 1), ROTATE_MS);
+    return () => clearInterval(id);
+  }, [loops, reduce, paused, inView, go]);
+
+  // Card widths are fluid: keep the row lined up after a resize.
+  useEffect(() => {
+    const onResize = () => x.set(-pos.current * step());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [step, x]);
+
+  const onPanEnd = (_: unknown, info: PanInfo) => {
+    const swipe = info.offset.x + info.velocity.x * 0.2;
+    if (Math.abs(info.offset.x) > 8) swiped.current = true;
+    if (swipe < -SWIPE) go(pos.current + 1);
+    else if (swipe > SWIPE) go(pos.current - 1);
+  };
+
+  if (n === 0) return null;
   return (
     <section
+      ref={root}
       id="testimonials"
       aria-labelledby="testimonials-title"
       className="relative overflow-x-clip px-6 min-[810px]:px-12 min-[1440px]:px-[120px]"
@@ -133,11 +216,56 @@ export default function Testimonials() {
           </h2>
         </div>
 
-        <ul className="m-0 grid gap-8 p-0 min-[900px]:grid-cols-2">
-          {items.map((t, i) => (
-            <Card key={t.name} t={t} index={i} />
-          ))}
-        </ul>
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 40 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.9, ease: expoOut }}
+          aria-roledescription="carousel"
+          aria-label="Client reviews"
+          onPointerEnter={(e) => e.pointerType === "mouse" && setPaused(true)}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setPaused(false)}
+          onTouchStart={() => setPaused(true)}
+          onTouchEnd={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={() => setPaused(false)}
+        >
+          {/* Room above and below so the cards' ring and shadow aren't clipped */}
+          <motion.div
+            className="-mx-6 -my-6 cursor-grab touch-pan-y overflow-hidden px-6 py-6 active:cursor-grabbing min-[810px]:-mx-4 min-[810px]:px-4"
+            onPanStart={() => (swiped.current = false)}
+            onPanEnd={onPanEnd}
+            onClickCapture={(e) => {
+              if (swiped.current) {
+                e.preventDefault();
+                swiped.current = false;
+              }
+            }}
+          >
+            <motion.ul className="m-0 flex items-stretch gap-4 p-0 min-[810px]:gap-8" style={{ x }} ref={track}>
+              {row.map((t, i) => (
+                <Card key={`${t.name}-${i}`} t={t} hidden={loops && i >= n} />
+              ))}
+            </motion.ul>
+          </motion.div>
+
+          {loops && (
+            <div className="mt-8 flex justify-center gap-2">
+              {items.map((t, i) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  onClick={() => go(i)}
+                  aria-label={`Review ${i + 1} of ${n}`}
+                  aria-current={i === active}
+                  className={`h-1.5 rounded-full transition-[width,background-color] duration-500 ${
+                    i === active ? "w-8 bg-black" : "w-1.5 bg-black/20 hover:bg-black/40"
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </motion.div>
       </div>
     </section>
   );
